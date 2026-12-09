@@ -63,6 +63,9 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
   void onRemove() {
     _stopStepAudio();
     _stopAmbientAudio();
+    for (final pool in _stepPools.values) {
+      pool.then((p) => p.dispose()).catchError((_) {});
+    }
     super.onRemove();
   }
 
@@ -179,6 +182,12 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
   bool _loopPlaying = false;
   int _stepGen = 0;
 
+  // One-shot steps use an AudioPool (see the flame_audio docs, "AudioPool"):
+  // start() returns a stop function, so we can cut steps when the player stops.
+  final Map<String, Future<AudioPool>> _stepPools = {};
+  final List<StopFunction> _activeSteps = [];
+  bool _stepping = false;
+
   bool _playerMoving(double dt) {
     try {
       final p = gameRef.player;
@@ -204,6 +213,7 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
     final f = _target.footsteps;
     if (f == null || f.files.isEmpty) {
       _pauseLoop();
+      _stopSteps();
       return;
     }
     if (f.loop) {
@@ -213,6 +223,7 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
         _pauseLoop();
       }
     } else {
+      _stepping = moving;
       if (moving) {
         _stepTimer -= dt;
         if (_stepTimer <= 0) {
@@ -221,16 +232,34 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
         }
       } else {
         _stepTimer = 0;
+        _stopSteps(); // cut the step that is still playing
       }
     }
   }
 
   Future<void> _playOnce(String file, double volume) async {
     try {
-      await FlameAudio.play(file, volume: volume);
+      final pool = await (_stepPools[file] ??=
+          FlameAudio.createPool(file, maxPlayers: 4));
+      final stop = await pool.start(volume: volume);
+      // The player may have stopped while the sound was starting.
+      if (!_stepping) {
+        await stop();
+        return;
+      }
+      _activeSteps.add(stop);
+      if (_activeSteps.length > 4) _activeSteps.removeAt(0);
     } catch (e) {
       _warnOnce(file, e);
     }
+  }
+
+  void _stopSteps() {
+    if (_activeSteps.isEmpty) return;
+    for (final stop in _activeSteps) {
+      stop().catchError((_) {});
+    }
+    _activeSteps.clear();
   }
 
   Future<void> _resumeLoop(Footsteps f) async {
@@ -269,6 +298,7 @@ class AmbienceController extends Component with HasGameRef<MorselessGame> {
   }
 
   Future<void> _stopStepAudio() async {
+    _stopSteps();
     _stepGen++;
     final p = _loopPlayer;
     _loopPlayer = null;

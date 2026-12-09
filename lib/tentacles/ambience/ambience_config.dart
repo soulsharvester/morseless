@@ -25,8 +25,10 @@ class Footsteps {
   Footsteps(['walking_in_snow_three.mp3'], loop: true, volume: 0.7);
 
   // Add these files when you have them (missing files are logged once, no crash)
+  // Single steps, trimmed so the sound starts right on the step.
+  // wood_02 is the same step at a slightly lower pitch, for variety.
   static const wood = Footsteps(
-      ['wodd.mp3'],
+      ['wood_01.wav', 'wood_02.wav'],
       interval: 0.34, volume: 0.5);
   static const tile = Footsteps(
       ['walking_in_snow_two.mp3', 'walking_in_snow_four.mp3'],
